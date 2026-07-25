@@ -1,0 +1,5 @@
+flask
+flask-socketio
+dnspython
+apscheduler
+eventlet

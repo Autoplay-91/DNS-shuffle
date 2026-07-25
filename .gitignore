@@ -1,0 +1,6 @@
+logs/
+data/
+__pycache__/
+*.pyc
+.env
+dns-shuffle-agent.log

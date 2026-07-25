@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DNS Shuffle</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ range(1, 10000)|random }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="header-left">
+                <div class="logo">DS</div>
+                <div>
+                    <h1>DNS Shuffle</h1>
+                    <div class="subtitle">Real-time DNS monitoring & switching</div>
+                </div>
+            </div>
+            <div class="header-right">
+                <div class="status-pill">
+                    <span class="label">Last Check</span>
+                    <span id="last-check" class="value">--</span>
+                </div>
+                <div class="status-pill">
+                    <span class="label">Switches</span>
+                    <span id="switch-count" class="value">0</span>
+                </div>
+                <div class="toggle-group">
+                    <span class="label">Auto Switch</span>
+                    <label class="switch">
+                        <input type="checkbox" id="auto-toggle">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <button class="btn-24h" onclick="openOverlay()">24h History</button>
+            </div>
+        </header>
+
+        <main>
+            <section class="glass-card chart-section">
+                <h2>Response History (1h)</h2>
+                <div class="chart-wrapper">
+                    <canvas id="dns-chart"></canvas>
+                </div>
+            </section>
+
+            <div class="bottom-section">
+                <section class="glass-card">
+                    <h2>DNS Servers</h2>
+                    <div class="table-wrapper">
+                        <table id="dns-table">
+                            <thead>
+                                <tr>
+                                    <th>Provider</th>
+                                    <th>Primary</th>
+                                    <th>Secondary</th>
+                                    <th>Latency</th>
+                                    <th>Status</th>
+                                    <th>Region</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="dns-tbody"></tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <div class="side-stack">
+                    <section class="glass-card">
+                        <div class="panel-header">
+                            <h2>Agent Status</h2>
+                            <button class="btn-agent-guide" onclick="showAgentGuide()">Agent Guide</button>
+                        </div>
+                        <div id="clients-list" class="clients-container"></div>
+                    </section>
+
+                    <section class="glass-card">
+                        <h2>Activity Log</h2>
+                        <div id="activity-log" class="log-container"></div>
+                    </section>
+                </div>
+            </div>
+
+            <section class="glass-card">
+                <h2>Custom Website DNS Test</h2>
+                <div class="custom-test-controls">
+                    <input type="text" id="custom-domain" class="custom-test-input"
+                           placeholder="Enter domain or URL (e.g. google.com, https://example.com)">
+                    <button id="btn-run-test" class="btn-test" onclick="runCustomTest()">Test DNS</button>
+                </div>
+                <div class="custom-test-section">
+                    <div class="custom-chart-wrapper">
+                        <canvas id="custom-chart"></canvas>
+                    </div>
+                    <div id="custom-results" class="custom-test-results">
+                        <div class="custom-empty">Enter a domain and click Test DNS to compare response times across all servers</div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <div id="notification" class="notification hidden"></div>
+
+    <div id="overlay" class="overlay hidden" onclick="closeOverlay(event)">
+        <div class="overlay-content" onclick="event.stopPropagation()">
+            <div class="overlay-header">
+                <h2>24h DNS Response History</h2>
+                <button class="overlay-close" onclick="closeOverlay()">&times;</button>
+            </div>
+            <div class="overlay-chart-wrapper">
+                <canvas id="overlay-chart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div id="agent-guide-modal" class="overlay hidden" onclick="closeAgentGuide(event)">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div class="overlay-header">
+                <h2>Agent Guide</h2>
+                <button class="overlay-close" onclick="closeAgentGuide()">&times;</button>
+            </div>
+            <div class="modal-body guide-body">
+                <div class="guide-section">
+                    <div class="guide-label">Install Agent (auto-start on boot)</div>
+                    <div class="copy-block">
+                        <code id="guide-install-cmd">curl -s http://192.168.1.30:3300/api/agent/install-script | bash</code>
+                        <button class="btn-copy" onclick="copyGuideCmd('guide-install-cmd')">Copy</button>
+                    </div>
+                </div>
+                <div class="guide-section">
+                    <div class="guide-label">Uninstall Agent</div>
+                    <div class="copy-block">
+                        <code id="guide-uninstall-cmd">curl -s http://192.168.1.30:3300/api/agent/uninstall-script | bash</code>
+                        <button class="btn-copy" onclick="copyGuideCmd('guide-uninstall-cmd')">Copy</button>
+                    </div>
+                </div>
+                <div class="guide-section">
+                    <div class="guide-label">Start Agent (manual, current session only)</div>
+                    <div class="copy-block">
+                        <code id="guide-manual-start-cmd">python3 ~/.dns-shuffle-agent/agent.py &</code>
+                        <button class="btn-copy" onclick="copyGuideCmd('guide-manual-start-cmd')">Copy</button>
+                    </div>
+                </div>
+                <div class="guide-section">
+                    <div class="guide-label">Stop Agent</div>
+                    <div class="copy-block">
+                        <code id="guide-stop-cmd">systemctl --user stop dns-shuffle-agent</code>
+                        <button class="btn-copy" onclick="copyGuideCmd('guide-stop-cmd')">Copy</button>
+                    </div>
+                </div>
+                <div class="guide-section">
+                    <div class="guide-label">Enable Auto-Start on Boot</div>
+                    <div class="copy-block">
+                        <code id="guide-enable-cmd">systemctl --user enable dns-shuffle-agent</code>
+                        <button class="btn-copy" onclick="copyGuideCmd('guide-enable-cmd')">Copy</button>
+                    </div>
+                </div>
+                <div class="guide-section">
+                    <div class="guide-label">Disable Auto-Start on Boot</div>
+                    <div class="copy-block">
+                        <code id="guide-disable-cmd">systemctl --user disable dns-shuffle-agent</code>
+                        <button class="btn-copy" onclick="copyGuideCmd('guide-disable-cmd')">Copy</button>
+                    </div>
+                </div>
+                <div class="guide-section">
+                    <div class="guide-label">View Agent Logs</div>
+                    <div class="copy-block">
+                        <code id="guide-logs-cmd">journalctl --user -u dns-shuffle-agent -f</code>
+                        <button class="btn-copy" onclick="copyGuideCmd('guide-logs-cmd')">Copy</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v={{ range(1, 10000)|random }}"></script>
+</body>
+</html>
